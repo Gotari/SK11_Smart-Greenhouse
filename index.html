@@ -6,7 +6,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f6f2;color:#19352a;font:16px system-ui,sans-serif} [hidden]{display:none!important} main{max-width:1150px;margin:auto;padding:32px 20px} h1,h2,p{margin-top:0} .panel,.metric{background:white;border:1px solid #dce8df;border-radius:18px;padding:24px;box-shadow:0 5px 20px #19352a08} #login{max-width:420px;margin:12vh auto} label{display:block;margin:16px 0 6px;font-weight:600} input{width:100%;padding:12px;border:1px solid #b8cbbd;border-radius:9px;font:inherit} button{border:0;border-radius:9px;padding:12px 20px;background:#18734b;color:white;font:inherit;font-weight:600;cursor:pointer} form button{width:100%;margin-top:20px} button:disabled{opacity:.6} header{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:25px} header h1{margin-bottom:4px}.muted{color:#64786b;font-size:14px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;margin:20px 0}.metric span{display:block;color:#64786b;font-size:14px}.metric strong{display:block;font-size:30px;margin:10px 0}.metric small{color:#18734b}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}.plot{height:260px}.error{color:#b42318;margin-top:12px} .status{padding:12px 16px;background:#e1eee5;border-radius:10px;margin-bottom:16px} footer{margin-top:24px;color:#64786b;font-size:13px}
-</style>
+.controls{margin:0 0 18px}.controls button{margin:4px;background:#18734b}.controls button[aria-pressed="false"]{background:#e1eee5;color:#19352a}.controls h2{margin-bottom:8px}</style>
 </head>
 <body><main>
 <section id="login" class="panel"><p class="muted">SMART GREENHOUSE / IOT MONITORING</p><h1>Selamat datang</h1><p>Masuk untuk memantau kondisi greenhouse.</p><form id="loginForm"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><button id="loginBtn">Masuk</button></form><p id="loginError" class="error" role="alert"></p></section>
@@ -17,11 +17,11 @@
 <div class="metric"><span>Kelembaban tanah</span><strong id="soilMoisture">—</strong><small id="soilStatus">—</small></div>
 <div class="metric"><span>Intensitas cahaya</span><strong id="lightLevel">—</strong><small id="lightStatus">—</small></div>
 <div class="metric"><span>Lampu tumbuh</span><strong id="led">—</strong><small id="ledStatus">—</small></div>
-</div><div class="charts"><div class="panel"><h2>Grafik suhu</h2><div class="plot"><canvas id="tempChart"></canvas></div></div><div class="panel"><h2>Grafik kelembaban tanah</h2><div class="plot"><canvas id="soilChart"></canvas></div></div></div><footer>Grafik menampilkan maksimal 30 pembacaan sejak dashboard dibuka. Data: Firebase Realtime Database.</footer></section>
+</div><div class="panel controls"><h2>Kontrol lampu tumbuh</h2><p class="muted">Otomatis: ON di bawah 30%, OFF di atas 40%. Di antaranya status dipertahankan.</p><button id="auto" disabled>Otomatis</button><button id="manual" disabled>Manual</button><button id="lampOn" disabled>Nyalakan LED</button><button id="lampOff" disabled>Matikan LED</button><p id="controlStatus" role="status" class="muted">Menunggu konfigurasi...</p></div><div class="charts"><div class="panel"><h2>Grafik suhu</h2><div class="plot"><canvas id="tempChart"></canvas></div></div><div class="panel"><h2>Grafik kelembaban tanah</h2><div class="plot"><canvas id="soilChart"></canvas></div></div></div><footer>Grafik menampilkan maksimal 30 pembacaan sejak dashboard dibuka. Data: Firebase Realtime Database.</footer></section>
 </main><script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js';
-import { getDatabase, ref, onValue } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js';
+import { getDatabase, ref, onValue, set } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js';
 // Cocokkan apiKey dan databaseURL dengan Firebase Console Anda.
 const firebaseConfig = {
   apiKey: "AIzaSyD1y9NMPIQMX-j_ZdYUNKP3vYJiiqCKB9E",
@@ -34,18 +34,24 @@ const firebaseConfig = {
 };
 const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getDatabase(app);
 const $=id=>document.getElementById(id);
-let unsubscribe=null, charts=[], lastTimestamp=null;
+let controlUnsub=null, control=null, busy=false, unsubscribe=null, charts=[], lastTimestamp=null;
 function makeChart(id,label,color,max){return new Chart($(id),{type:'line',data:{labels:[],datasets:[{label,data:[],borderColor:color,backgroundColor:color+'20',fill:true,tension:.25,pointRadius:2}]},options:{responsive:true,maintainAspectRatio:false,animation:false,scales:{y:max?{min:0,max}:{}},plugins:{legend:{display:false}}}});}
 function addPoint(chart,label,value){if(!chart)return;chart.data.labels.push(label);chart.data.datasets[0].data.push(value);if(chart.data.labels.length>30){chart.data.labels.shift();chart.data.datasets[0].data.shift();}chart.update('none');}
 function number(value,unit,decimals=0){return typeof value==='number'&&Number.isFinite(value)?value.toFixed(decimals)+unit:'—';}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';$('loginBtn').disabled=true;try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);$('password').value='';}catch(err){$('loginError').textContent='Login gagal. Periksa email dan password. ('+err.code+')';}finally{$('loginBtn').disabled=false;}});
 $('logout').addEventListener('click',async()=>{try{await signOut(auth);}catch(err){$('status').textContent='Logout gagal: '+err.code;}});
+const controlRef=ref(db,'greenhouse/control');
+function renderControl(){const ready=!!auth.currentUser&&!!control&&!busy;for(const id of ['auto','manual'])$(id).disabled=!ready;for(const id of ['lampOn','lampOff'])$(id).disabled=!ready||control.mode!=='manual';$('auto').setAttribute('aria-pressed',String(control?.mode==='auto'));$('manual').setAttribute('aria-pressed',String(control?.mode==='manual'));}
+async function command(mode,led){if(!auth.currentUser||busy||!control)return;busy=true;renderControl();try{await set(controlRef,{mode,led});$('controlStatus').textContent='Perintah tersimpan. Tunggu status sensor aktual dari ESP32.';}catch(e){$('controlStatus').textContent='Gagal mengirim perintah: '+e.message;}finally{busy=false;renderControl();}}
+$('auto').onclick=()=>command('auto',false);$('manual').onclick=()=>command('manual',$('led').textContent==='ON');$('lampOn').onclick=()=>command('manual',true);$('lampOff').onclick=()=>command('manual',false);
 onAuthStateChanged(auth,user=>{
+ if(controlUnsub){controlUnsub();controlUnsub=null;}control=null;renderControl();
  if(unsubscribe){unsubscribe();unsubscribe=null;}
  charts.forEach(c=>c.destroy());charts=[];lastTimestamp=null;
  $('login').hidden=!!user;$('dashboard').hidden=!user;
  for(const id of ['temperature','humidity','soilMoisture','lightLevel','led','soilStatus','lightStatus','ledStatus'])$(id).textContent='—';
  if(!user)return;
+ controlUnsub=onValue(controlRef,s=>{const d=s.val();control={mode:d?.mode==='manual'?'manual':'auto',led:d?.led===true};$('controlStatus').textContent='Mode: '+(control.mode==='manual'?'Manual':'Otomatis');renderControl();},e=>{control=null;renderControl();$('controlStatus').textContent='Gagal membaca kontrol: '+e.message;});
  $('account').textContent=user.email;$('status').textContent='Menunggu data sensor...';
  if(window.Chart){charts=[makeChart('tempChart','Suhu (°C)','#d97706'),makeChart('soilChart','Tanah (%)','#18734b',100)];}
  unsubscribe=onValue(ref(db,'greenhouse/sensors'),snapshot=>{
